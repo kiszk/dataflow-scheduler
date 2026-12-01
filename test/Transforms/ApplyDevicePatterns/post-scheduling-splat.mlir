@@ -26,7 +26,7 @@ module {
         // CHECK-NEXT: %[[REG:.*]] = memref.alloc() : memref<32xf32, "SFU_REG">
         // CHECK-NEXT: memref.copy %[[SPLAT]], %[[REG]]
         %plain = ktdf.read_from_fifo %slots#0 : <"L1LU" -> "SFU", 32xf32> -> tensor<32xf32>
-        %splat = ktdf.read_from_fifo %slots#1 {splat = #ktdf.splat<first_subsimd_lane_to_each_subsimd>} : <"L1LU" -> "SFU", 32xf32> -> tensor<32xf32>
+        %splat = ktdf.read_from_fifo %slots#1 {splat = #ktdf.splat<first_lane_to_each_lane_in_slice>} : <"L1LU" -> "SFU", 32xf32> -> tensor<32xf32>
         %init = tensor.empty() : tensor<32xf32>
         // CHECK: %[[OUT:.*]] = memref.alloc() : memref<32xf32, "SFU_REG">
         // CHECK: linalg.generic
@@ -63,8 +63,8 @@ module {
         // CHECK-SAME: -> memref<32xf32>
         // CHECK-NEXT: %[[REG1:.*]] = memref.alloc() : memref<32xf32, "SFU_REG">
         // CHECK-NEXT: memref.copy %[[READ1]], %[[REG1]]
-        %lhs = ktdf.read_from_fifo %slots#0 {splat = #ktdf.splat<first_subsimd_lane_to_each_subsimd>} : <"L1LU" -> "SFU", 32xf32> -> tensor<32xf32>
-        %rhs = ktdf.read_from_fifo %slots#1 {splat = #ktdf.splat<first_subsimd_lane_to_each_subsimd>} : <"L1LU" -> "SFU", 32xf32> -> tensor<32xf32>
+        %lhs = ktdf.read_from_fifo %slots#0 {splat = #ktdf.splat<first_lane_to_each_lane_in_slice>} : <"L1LU" -> "SFU", 32xf32> -> tensor<32xf32>
+        %rhs = ktdf.read_from_fifo %slots#1 {splat = #ktdf.splat<first_lane_to_each_lane_in_slice>} : <"L1LU" -> "SFU", 32xf32> -> tensor<32xf32>
         %init = tensor.empty() : tensor<32xf32>
         // CHECK: linalg.generic
         // CHECK-SAME: ins(%[[REG0]], %[[REG1]] : memref<32xf32, "SFU_REG">, memref<32xf32, "SFU_REG">)
@@ -96,7 +96,7 @@ module {
         // CHECK-NEXT: memref.copy %[[REPEATED_SPLAT]], %[[REPEATED_REG]]
         // CHECK-NEXT: %[[REPEATED_PLAIN:.*]] = ktdf.read_from_fifo %{{.*}}#1
         // CHECK-SAME: -> memref<32xf32>
-        %splat = ktdf.read_from_fifo %slots#0 {splat = #ktdf.splat<first_subsimd_lane_to_each_subsimd>} : <"L1LU" -> "SFU", 32xf32> -> tensor<32xf32>
+        %splat = ktdf.read_from_fifo %slots#0 {splat = #ktdf.splat<first_lane_to_each_lane_in_slice>} : <"L1LU" -> "SFU", 32xf32> -> tensor<32xf32>
         %plain = ktdf.read_from_fifo %slots#1 : <"L1LU" -> "SFU", 32xf32> -> tensor<32xf32>
         %init = tensor.empty() : tensor<32xf32>
         // CHECK: linalg.generic
@@ -126,7 +126,7 @@ module {
         // CHECK: %[[READ:.*]] = ktdf.read_from_fifo
         // CHECK-NEXT: %[[BUF:.*]] = memref.alloc() : memref<32xf32, "SFU_REG">
         // CHECK-NEXT: memref.copy %[[READ]], %[[BUF]]
-        %read = ktdf.read_from_fifo %slot {splat = #ktdf.splat<first_subsimd_lane_to_each_subsimd>} : <"L1LU" -> "SFU", 32xf32> -> memref<32xf32>
+        %read = ktdf.read_from_fifo %slot {splat = #ktdf.splat<first_lane_to_each_lane_in_slice>} : <"L1LU" -> "SFU", 32xf32> -> memref<32xf32>
         // CHECK: linalg.generic
         // CHECK-SAME: ins(%[[BUF]], %{{.*}} : memref<32xf32, "SFU_REG">, memref<32xf32, "SFU_REG">)
         linalg.generic {indexing_maps = [#id, #id, #id], iterator_types = ["parallel"]}
@@ -154,7 +154,7 @@ module {
         // CHECK-NEXT: memref.copy %[[KEPT_READ]], %{{.*}}
         // CHECK-NOT: memref.alloc
         // CHECK-NOT: memref.copy
-        %read = ktdf.read_from_fifo %slot {splat = #ktdf.splat<first_subsimd_lane_to_each_subsimd>} : <"L1LU" -> "SFU", 32xf32> -> memref<32xf32>
+        %read = ktdf.read_from_fifo %slot {splat = #ktdf.splat<first_lane_to_each_lane_in_slice>} : <"L1LU" -> "SFU", 32xf32> -> memref<32xf32>
         memref.copy %read, %reg : memref<32xf32> to memref<32xf32, "SFU_REG">
         linalg.generic {indexing_maps = [#id, #id, #id], iterator_types = ["parallel"]}
             ins(%reg, %other : memref<32xf32, "SFU_REG">, memref<32xf32, "SFU_REG">) outs(%out : memref<32xf32, "SFU_REG">) {
