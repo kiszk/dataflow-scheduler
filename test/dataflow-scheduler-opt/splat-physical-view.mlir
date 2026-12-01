@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // RUN: dataflow-scheduler-opt %s --ktir-map-and-tile --ktir-bufferize | FileCheck %s --check-prefix=BUFFER
+// RUN: dataflow-scheduler-opt %s --simplify-linalg --ktir-map-and-tile --ktir-bufferize | FileCheck %s --check-prefix=BUFFER
 // RUN: dataflow-scheduler-opt %s -kEmitDFIR --split-dfir-output-dir=%t | FileCheck %s --check-prefix=DFIR
 // The logical access selects one lane per row. The bufferized view must retain
 // the other lanes so the architecture can load its minimum 32-bit granule.

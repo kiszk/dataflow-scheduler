@@ -19,6 +19,10 @@
 // CHECK: memref.reinterpret_cast {{.*}}sizes: [1, 32], strides: [32, 1]
 // CHECK: ktdp_lowering.load {{.*}} [4, 32] [0, 1]
 // CHECK-SAME: memref<1x32xf32, strided<[32, 1], offset: ?>, "L1">
+// CHECK-LABEL: func.func @fp32_broadcast_in_different_dimension(
+// CHECK: memref.reinterpret_cast {{.*}}sizes: [1, 1], strides: [32, 1]
+// CHECK: ktdp_lowering.load {{.*}} [4, 1] [0, 1]
+// CHECK-SAME: memref<1x1xf32, strided<[32, 1], offset: ?>, "L1">
 
 #memory = affine_set<(l, r) : (l >= 0, 31 - l >= 0, r >= 0, 7 - r >= 0)>
 #middle_memory = affine_set<(g, l, r) : (g >= 0, 1 - g >= 0, l >= 0, 31 - l >= 0, r >= 0, 7 - r >= 0)>
@@ -98,5 +102,21 @@ module {
     %value = ktdp_lowering.load %tile[0, 0] [4, 32] [0, 1]
         : !ktdp.access_tile<1x32xindex> -> tensor<4x32xf32>
     return %value : tensor<4x32xf32>
+  }
+
+  // Repeating rows does not widen a different, contiguous unit-size axis.
+  func.func @fp32_broadcast_in_different_dimension() -> tensor<4x1xf32> {
+    %zero = arith.constant 0 : index
+    %row = arith.constant 4 : index
+    %src = ktdp.construct_memory_view %zero,
+        sizes: [8, 32], strides: [32, 1] {
+      coordinate_set = #row_memory, memory_space = #ktdp.memory_space<ct_local>
+    } : memref<8x32xf32>
+    %tile = ktdp.construct_access_tile %src[%row, %zero] {
+      access_tile_set = #point, access_tile_order = #identity
+    } : memref<8x32xf32> -> !ktdp.access_tile<1x1xindex>
+    %value = ktdp_lowering.load %tile[0, 0] [4, 1] [0, 1]
+        : !ktdp.access_tile<1x1xindex> -> tensor<4x1xf32>
+    return %value : tensor<4x1xf32>
   }
 }

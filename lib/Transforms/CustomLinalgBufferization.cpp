@@ -78,7 +78,10 @@ static mlir::LogicalResult absorbIntoConsumer(
   auto generic_it = llvm::find_if(users, [](mlir::Operation* user) {
     return mlir::isa<mlir::linalg::GenericOp>(user);
   });
-  if (generic_it == users.end()) return mlir::success();
+  if (generic_it == users.end()) {
+    if (to_tensor->use_empty()) to_tensor.erase();
+    return mlir::success();
+  }
   auto generic_op = mlir::cast<mlir::linalg::GenericOp>(*generic_it);
 
   LDBG(1) << "absorbing " << to_tensor << " into " << generic_op;
@@ -109,8 +112,13 @@ static mlir::LogicalResult absorbIntoConsumer(
   };
 
   for (mlir::Value input : generic_op.getInputs()) {
-    if (input == as_tensor) continue;
+    if (input == as_tensor || buffers.contains(input)) continue;
     if (!mlir::isa<mlir::RankedTensorType>(input.getType())) continue;
+    if (auto view = input.getDefiningOp<mlir::bufferization::ToTensorOp>()) {
+      buffers[input] = view.getBuffer();
+      // Its own snapshot entry below erases it once the generic is rebuilt.
+      continue;
+    }
 
     auto read_op = input.getDefiningOp<mlir::ktdf::ReadFromFifoOp>();
     if (!read_op)

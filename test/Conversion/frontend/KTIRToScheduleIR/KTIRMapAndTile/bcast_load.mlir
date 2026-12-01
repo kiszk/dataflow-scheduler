@@ -104,15 +104,13 @@ func.func @broadcast_rank0_through_via(%addr_a: index, %addr_b: index, %addr_out
 
 // A broadcast whose unit dimension was dropped, as `simplify-linalg` does: the
 // operand's map leaves out the innermost loop, and a reshape of the load drops
-// the unit dimensions. The broadcast is still folded into a load of stride 0,
-// access granularity as its consumer.
+// the unit dimensions. The broadcast is restored on the dropped unit dimension
+// with stride 0, preserving its memory direction.
 // CHECK-LABEL: func.func @broadcast_dropped_unit_dim
 // CHECK:         scf.for {{.+}} {
-// CHECK:           %[[BCAST:.+]] = ktdp_lowering.load %{{.+}}[%{{.+}}, 0] [64, 1] [0, 1] :
-// CHECK:           %[[FLAT:.+]] = tensor.collapse_shape %[[BCAST]]
-// CHECK:           %[[VEC:.+]] = tensor.expand_shape %[[FLAT]]
+// CHECK:           %[[BCAST:.+]] = ktdp_lowering.load %{{.+}}[%{{.+}}, 0] [1, 64] [1, 0] :
 // CHECK:           linalg.generic
-// CHECK-SAME:        ins(%{{.+}}, %[[VEC]] : tensor<1x64xf16>, tensor<1x64xf16>)
+// CHECK-SAME:        ins(%{{.+}}, %[[BCAST]] : tensor<1x64xf16>, tensor<1x64xf16>)
 // CHECK:         }
 // CHECK-NOT:     tensor.extract_slice
 #id2 = affine_map<(d0, d1) -> (d0, d1)>
@@ -146,11 +144,9 @@ func.func @broadcast_dropped_unit_dim(%addr_a: index, %addr_b: index, %addr_out:
 // the reshape.
 // CHECK-LABEL: func.func @broadcast_sliced_dropped_unit_dim
 // CHECK:         scf.for {{.+}} {
-// CHECK:           %[[BCAST:.+]] = ktdp_lowering.load %{{.+}}[%{{.+}}, 0] [64, 1] [0, 1] :
-// CHECK:           %[[FLAT:.+]] = tensor.collapse_shape %[[BCAST]]
-// CHECK:           %[[VEC:.+]] = tensor.expand_shape %[[FLAT]]
+// CHECK:           %[[BCAST:.+]] = ktdp_lowering.load %{{.+}}[%{{.+}}, 0] [1, 64] [1, 0] :
 // CHECK:           linalg.generic
-// CHECK-SAME:        ins(%{{.+}}, %[[VEC]] : tensor<1x64xf16>, tensor<1x64xf16>)
+// CHECK-SAME:        ins(%{{.+}}, %[[BCAST]] : tensor<1x64xf16>, tensor<1x64xf16>)
 // CHECK:         }
 // CHECK-NOT:     tensor.extract_slice
 func.func @broadcast_sliced_dropped_unit_dim(%addr_a: index, %addr_b: index, %addr_out: index) attributes {grid = [1 : index]} {

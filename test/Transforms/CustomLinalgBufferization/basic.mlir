@@ -146,4 +146,41 @@ module {
     }
     return
   }
+
+  // Both tensor views must be absorbed together. The second view stays alive
+  // until its snapshot entry is processed, even after its consumer is rebuilt.
+  // CHECK-LABEL: func.func @two_tensor_views(
+  // CHECK-SAME: %[[LEFT:[^:,]*]]: memref<1x1x32xf32, "SFU_REG">
+  // CHECK-SAME: %[[RIGHT:[^:,]*]]: memref<1x1x32xf32, "SFU_REG">
+  // CHECK-NOT: bufferization.to_tensor
+  func.func @two_tensor_views(%left: memref<1x1x32xf32, "SFU_REG">,
+                              %right: memref<1x1x32xf32, "SFU_REG">,
+                              %slot: !ktdf.fifo.slot<"SFU" -> "L1SU", 32xf32>) {
+    ktdf.pipeline {
+      ktdf.stage depends_in(none) depends_out(none) {
+        %lhs = bufferization.to_tensor %left : memref<1x1x32xf32, "SFU_REG"> to tensor<1x1x32xf32>
+        %rhs = bufferization.to_tensor %right : memref<1x1x32xf32, "SFU_REG"> to tensor<1x1x32xf32>
+        %init = tensor.empty() : tensor<1x1x32xf32>
+        // CHECK: %[[RESULT_BUF:.*]] = memref.alloc() : memref<1x1x32xf32, "SFU_REG">
+        // CHECK: linalg.generic
+        // CHECK-SAME: ins(%[[LEFT]], %[[RIGHT]] : memref<1x1x32xf32, "SFU_REG">, memref<1x1x32xf32, "SFU_REG">)
+        // CHECK-SAME: outs(%[[RESULT_BUF]] : memref<1x1x32xf32, "SFU_REG">)
+        %result = linalg.generic {
+            indexing_maps = [#map, #map, #map],
+            iterator_types = ["parallel", "parallel", "parallel"]}
+            ins(%lhs, %rhs : tensor<1x1x32xf32>, tensor<1x1x32xf32>)
+            outs(%init : tensor<1x1x32xf32>) {
+          ^bb0(%a: f32, %b: f32, %out: f32):
+            %sum = arith.addf %a, %b : f32
+            linalg.yield %sum : f32
+        } -> tensor<1x1x32xf32>
+        // CHECK: ktdf.write_to_fifo %[[RESULT_BUF]]
+        ktdf.write_to_fifo %result, %slot : tensor<1x1x32xf32>, <"SFU" -> "L1SU", 32xf32>
+      } {applicable_units = ["SFU"]}
+    }
+    // CHECK-NOT: bufferization.to_tensor
+    // CHECK-NOT: tensor.empty
+    // CHECK: return
+    return
+  }
 }
