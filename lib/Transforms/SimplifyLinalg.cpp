@@ -507,6 +507,30 @@ struct DropUnitDims : mlir::OpRewritePattern<mlir::linalg::GenericOp> {
       return rewriter.notifyMatchFailure(generic, "encoded tensor operand");
     }
 
+    // Retain unit dimensions that locate a broadcast in the operand's axes.
+    // A constant-index slice alone is not a broadcast: some parallel loop
+    // must repeat the input independently of its indexing map.
+    const auto loop_ranges = generic.getStaticLoopRanges();
+    const auto iterators = generic.getIteratorTypesArray();
+    for (auto* input : generic.getDpsInputOperands()) {
+      const auto type =
+          mlir::dyn_cast<mlir::RankedTensorType>(input->get().getType());
+      if (!type) continue;
+      const auto map = generic.getMatchingIndexingMap(input);
+      if (!llvm::any_of(map.getBroadcastDims(), [&](unsigned dim) {
+            return type.getDimSize(dim) == 1;
+          }))
+        continue;
+      for (auto [loop, extent] : llvm::enumerate(loop_ranges)) {
+        if (iterators[loop] == mlir::utils::IteratorType::parallel &&
+            (extent > 1 || mlir::ShapedType::isDynamic(extent)) &&
+            !map.isFunctionOfDim(loop)) {
+          return rewriter.notifyMatchFailure(generic,
+                                             "preserve broadcast unit dims");
+        }
+      }
+    }
+
     const auto dropped = mlir::linalg::dropUnitDims(rewriter, generic, {});
     if (mlir::failed(dropped)) {
       return rewriter.notifyMatchFailure(generic, "no unit dims to drop");
