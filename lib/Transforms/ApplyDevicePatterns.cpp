@@ -16,7 +16,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include <llvm/ADT/STLExtras.h>
 #include <llvm/Support/CommandLine.h>
 #include <llvm/Support/DebugLog.h>
 #include <mlir/Dialect/Arith/IR/Arith.h>
@@ -309,36 +308,6 @@ auto ktdfMemRefReadFromFifo(mlir::PatternRewriter& rewriter,
   return mlir::success();
 }
 
-// A memref FIFO read needs materialization only while a generic reads it
-// directly. After the rewrite its sole immediate consumer is the copy.
-auto ktdfIsMemrefReadByGeneric(mlir::PatternRewriter& /*rewriter*/,
-                               mlir::Operation* op) -> mlir::LogicalResult {
-  auto read = llvm::dyn_cast_if_present<mlir::ktdf::ReadFromFifoOp>(op);
-  return mlir::success(
-      read && mlir::isa<mlir::MemRefType>(read.getType()) &&
-      llvm::any_of(read->getUsers(), [](mlir::Operation* user) {
-        return mlir::isa<mlir::linalg::GenericOp>(user);
-      }));
-}
-
-// The device selects the memory kind; address assignment places the buffer.
-// Keep the original read and its splat mode, and copy immediately after it.
-auto ktdfMaterializeMemrefRead(mlir::PatternRewriter& rewriter,
-                               mlir::Operation* op, mlir::Attribute space)
-    -> mlir::LogicalResult {
-  auto read = llvm::cast<mlir::ktdf::ReadFromFifoOp>(op);
-  auto type = memRefTypeFor(read.getType(), space);
-  if (!type) return read.emitError("splat read needs a static buffer shape");
-  mlir::OpBuilder::InsertionGuard guard(rewriter);
-  rewriter.setInsertionPointAfter(read);
-  auto buffer = mlir::memref::AllocOp::create(rewriter, read.getLoc(), type);
-  auto copy = mlir::memref::CopyOp::create(rewriter, read.getLoc(),
-                                           read.getResult(), buffer);
-  rewriter.replaceAllUsesExcept(read.getResult(), buffer.getResult(),
-                                copy.getOperation());
-  return mlir::success();
-}
-
 // Rewrite helper: ktdf.memref_type_in_space(type, space) → Type
 //
 // Expected `values` entries, two of them in this order:
@@ -376,15 +345,11 @@ class PatternCache : public mlir::ktdf_arch::PatternCache {
                                         ktdfInheritsMapping);
     patterns.registerConstraintFunction("ktdf.is_tensor_type",
                                         ktdfIsTensorType);
-    patterns.registerConstraintFunction("ktdf.is_memref_read_by_generic",
-                                        ktdfIsMemrefReadByGeneric);
     patterns.registerConstraintFunction("linalg.is_contraction",
                                         linalgIsContraction);
     patterns.registerRewriteFunction("ktdf.insert_via", ktdfInsertVia);
     patterns.registerRewriteFunction("ktdf.memref_read_from_fifo",
                                      ktdfMemRefReadFromFifo);
-    patterns.registerRewriteFunction("ktdf.materialize_memref_read",
-                                     ktdfMaterializeMemrefRead);
     patterns.registerRewriteFunction("ktdf.memref_type_in_space",
                                      ktdfMemRefTypeInSpace);
     patterns.registerRewriteFunction("ktdf.subview_source", ktdfSubviewSource);

@@ -386,10 +386,7 @@ void bubbleUpExtractSlice(mlir::RewriterBase& rewriter,
 /// Bubbles `tensor.extract_slice` up through reshaping operations.
 struct BubbleUpSliceThroughReshape
     : mlir::OpRewritePattern<mlir::tensor::ExtractSliceOp> {
-  explicit BubbleUpSliceThroughReshape(mlir::MLIRContext* context,
-                                       bool broadcast_only = false)
-      : OpRewritePattern(context, mlir::PatternBenefit(broadcast_only ? 2 : 1)),
-        broadcast_only_(broadcast_only) {}
+  using OpRewritePattern::OpRewritePattern;
 
   auto matchAndRewrite(mlir::tensor::ExtractSliceOp slice,
                        mlir::PatternRewriter& rewriter) const
@@ -416,14 +413,12 @@ struct BubbleUpSliceThroughReshape
                                                   rewriter.getIndexAttr(0));
     llvm::SmallVector<int64_t> strides(sizes.size(), 1);
     llvm::SmallVector<bool> sliced(sizes.size(), false);
-    bool broadcasts = false;
     for (auto [index, group] : llvm::enumerate(groups)) {
       const mlir::ReassociationIndices single{static_cast<int64_t>(index)};
       const auto& target = is_collapse ? group : single;
       for (auto from : is_collapse ? single : group) {
         const auto size = slice.getStaticSizes()[from];
         const auto stride = slice.getStaticStrides()[from];
-        broadcasts |= size > 1 && stride == 0;
         if (size == extents[from] && (stride == 1 || extents[from] == 1)) {
           continue;
         }
@@ -433,31 +428,11 @@ struct BubbleUpSliceThroughReshape
         if (to == target.rend()) {
           return rewriter.notifyMatchFailure(slice, "unsupported reshape");
         }
-        // Restore a dropped unit dimension as the broadcast direction. Keep
-        // the offset on the non-unit dimension: [row, 0] [1, N] [1, 0]
-        // collapses to the same repeated scalar as [row] [N] [0].
-        if (is_collapse && stride == 0 && size > 1 && sizes[*to] > 1) {
-          const auto unit = llvm::find_if(
-              llvm::reverse(target),
-              [&](int64_t dim) { return !sliced[dim] && sizes[dim] == 1; });
-          if (unit != target.rend()) {
-            offsets[*to] = slice.getMixedOffsets()[from];
-            sizes[*to] = 1;
-            sliced[*to] = true;
-            sizes[*unit] = size;
-            strides[*unit] = 0;
-            sliced[*unit] = true;
-            continue;
-          }
-        }
         std::tie(offsets[*to], sizes[*to], strides[*to]) =
             std::tuple(slice.getMixedOffsets()[from], size, stride);
         sliced[*to] = true;
       }
     }
-
-    if (broadcast_only_ && !broadcasts)
-      return rewriter.notifyMatchFailure(slice, "not a broadcast slice");
 
     // Slice the source, then reshape with the same op unless it is shared.
     const auto type = slice.getResultType();
@@ -486,9 +461,6 @@ struct BubbleUpSliceThroughReshape
     });
     return llvm::success();
   }
-
- private:
-  bool broadcast_only_;
 };
 
 /// Index the innermost dimension of @p operand by the innermost loop rather
@@ -742,9 +714,6 @@ void KTIRMapAndTilePass::runOnOperation() {
     populateDataMovementCoalescingPatterns(patterns);
     patterns.add<BroadcastInputs>(patterns.getContext(), mem_space_map);
     patterns.add<BubbleUpSliceThroughReshape>(patterns.getContext());
-    // Preserve broadcast dimensions before TileLoad folds reshapes into loads.
-    patterns.add<BubbleUpSliceThroughReshape>(patterns.getContext(),
-                                              /*broadcast_only=*/true);
     mlir::tensor::populateMergeConsecutiveInsertExtractSlicePatterns(patterns);
     mlir::tensor::populateFoldTensorEmptyPatterns(patterns);
     populateSimplifyLoopsPatterns(patterns);

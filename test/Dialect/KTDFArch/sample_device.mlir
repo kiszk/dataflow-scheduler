@@ -262,49 +262,6 @@ ktdf_arch.device @sample_device {
   }
 
   patterns ["post_scheduling"] {
-    // Finish a compute-side splat in a register before arithmetic reads it.
-    pdl.pattern : benefit(1) {
-      %slot = operand
-      %tensor_type = type
-      %mode = attribute
-      %read = operation "ktdf.read_from_fifo"(%slot : !pdl.value)
-        {"splat" = %mode} -> (%tensor_type : !pdl.type)
-      apply_native_constraint "ktdf.is_tensor_type"(%tensor_type : !pdl.type)
-      rewrite {
-        %space = attribute = "SFU_REG"
-        %reg_type = apply_native_rewrite "ktdf.memref_type_in_space"
-          (%tensor_type, %space : !pdl.type, !pdl.attribute) : !pdl.type
-        %source = apply_native_rewrite "ktdf.memref_read_from_fifo"
-          (%read : !pdl.operation) : !pdl.value
-        %segments = attribute = array<i32: 0, 0>
-        %alloc = operation "memref.alloc" {"operandSegmentSizes" = %segments}
-          -> (%reg_type : !pdl.type)
-        %reg = result 0 of %alloc
-        %copy = operation "memref.copy"(%source, %reg : !pdl.value, !pdl.value)
-        %view = operation "bufferization.to_tensor"(%reg : !pdl.value)
-          -> (%tensor_type : !pdl.type)
-        %result = result 0 of %view
-        replace %read with (%result : !pdl.value)
-      }
-    }
-
-    // Already-bufferized consumers need the same register endpoint. The
-    // constraint stops matching once only the copy reads the FIFO result.
-    pdl.pattern : benefit(1) {
-      %slot = operand
-      %type = type
-      %mode = attribute
-      %read = operation "ktdf.read_from_fifo"(%slot : !pdl.value)
-        {"splat" = %mode} -> (%type : !pdl.type)
-      apply_native_constraint "ktdf.is_memref_read_by_generic"
-        (%read : !pdl.operation)
-      rewrite {
-        %space = attribute = "SFU_REG"
-        apply_native_rewrite "ktdf.materialize_memref_read"
-          (%read, %space : !pdl.operation, !pdl.attribute)
-      }
-    }
-
     // SUM  →  simdreduction_sum
     pdl.pattern : benefit(1) {
       %in  = operand
